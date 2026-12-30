@@ -70,12 +70,12 @@ function cpu(canvas,texture,meshes){
     if(w!==canvas.width||h!==canvas.height){
       w=canvas.width;h=canvas.height;out=ctx.createImageData(w,h);buf=out.data;
     }
-    const scale=v.scale*w/v.w;
+    const scale=v.scale*w/v.w, left=v.x*w/v.w-.5, top=v.y*h/v.h-.5;
     buf.fill(0);
     for(const i of list){
       const opacity=s.drawableOpacity[i];if(!s.drawableVisible[i]||opacity<.001)continue;
       const p=coords[i],v=s.drawableVertices[i],tex=uv[i],t=meshes.triangles[i];
-      for(let n=0;n<v.length;n+=2){p[n]=(v[n]*1024+512)*scale+v.x*w/v.w-.5;p[n+1]=(768-v[n+1]*1024)*scale+v.y*h/v.h-.5;}
+      for(let n=0;n<v.length;n+=2){p[n]=(v[n]*1024+512)*scale+left;p[n+1]=(768-v[n+1]*1024)*scale+top;}
       for(let j=0;j<t.length;j+=3){
         const a=t[j]*2,b=t[j+1]*2,c=t[j+2]*2;
         const x0=p[a],y0=p[a+1],x1=p[b],y1=p[b+1],x2=p[c],y2=p[c+1];

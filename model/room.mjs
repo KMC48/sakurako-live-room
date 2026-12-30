@@ -76,14 +76,15 @@ export async function start(canvas,getState,onTap,signal){
    const current=skins[skinName]?a.emotion:'neutral';
    if(last!==a.reactionId||current!==display){
      startT=t;last=a.reactionId;
-     if(display!==current&&!still&&current!=='wave'&&current!=='candy'&&a.action!=='wink')blinkAt=t+.045;
+     if(a.action==='wink'){blinkAt=t+2.6;b0=-10}
+     else if(display!==current&&!still&&current!=='wave'&&current!=='candy')blinkAt=t+.045;
      display=current;canvas.dataset.pose=display;
    }
    const elapsed=t-startT;
    const smile=display==='happy',shy=display==='shy',wave=display==='wave',think=display==='thinking',suck=display==='candy',sad=display==='cry',pout=display==='angry';
    const wink=a.action==='wink'?peak(elapsed,.41,.24):0;
    if(t>=blinkAt){b0=t;blinkAt=t+(++blinkNo%6===0?.31:2.85+Math.random()*2.8)}
-   const blink=ease(0,.057,t-b0)*(1-ease(.115,.212,t-b0));
+   const blink=+(t-b0>.034&&t-b0<.166);
    const trackWeight=held?1:1-ease(touch?.35:1.7,touch?1.05:2.95,t-tapAt);
    const glance=(peak(t%13.92,3.6,.58)-peak(t%13.92,9.83,.77))*(a.speaking?.35:1);
    const aside=(think?.84:shy?-.7:suck?.45:0)*peak(elapsed,1.15,1.25);
@@ -116,7 +117,7 @@ export async function start(canvas,getState,onTap,signal){
    mouth=mix(mouth,amount,spoken?28:35,dt);
    const m=mouth<.074||suck||still?0:Math.min(.82,.15+mouth);
    const p={AngleX:gain*turn,AngleY:gain*tilt,AngleZ:gain*roll,HairSwing:gain*hair,HairTop:gain*clamp(.35*Math.sin(t*2.6)+top*1.9),
-     EyeBallX:gain*gx,EyeBallY:gain*gy,EyeLOpen:still?1:1-Math.max(ease(.21,.63,blink),ease(.16,.5,wink)),EyeROpen:still?1:1-ease(.21,.63,blink),
+     EyeBallX:gain*gx,EyeBallY:gain*gy,EyeLOpen:still?1:1-Math.max(blink,+(wink>.29)),EyeROpen:still?1:1-blink,
      Breath:gain*breathing,MouthOpenY:m,MouthForm:(smile||a.action==='five')?1:0,
      Blush:+shy,Tears:+sad,Pout:+pout,Wave:+wave,Candy:+suck,WaveElbow:gain*elbow,WaveWrist:gain*wrist};
    const dpr=gl?Math.min(2,devicePixelRatio,1650/Math.max(w,h)):Math.min(1,530/Math.max(w,h));
