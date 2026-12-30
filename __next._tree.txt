@@ -1,2 +1,2 @@
 :HL["/sakurako-live-room/_next/static/css/7a078ef7e76b5cff.css","style"]
-0:{"tree":{"name":"","param":null,"prefetchHints":4176,"slots":{"children":{"name":"__PAGE__","param":null,"prefetchHints":4256,"slots":null}}},"staleTime":300,"buildId":"kbYEDnwfxnSaGErp0TcU-"}
+0:{"tree":{"name":"","param":null,"prefetchHints":4176,"slots":{"children":{"name":"__PAGE__","param":null,"prefetchHints":4256,"slots":null}}},"staleTime":300,"buildId":"2Z1v40ge73hEUtWwx7kaZ"}
