@@ -1,12 +1,12 @@
 import {loadMoc,ModelInstance} from './mochi.mjs';
 import {gpu,cpu} from './paint.mjs';
 
-import {createMotion,compose} from './motion.mjs?v=6';
+import {createMotion,compose} from './motion.mjs?v=7';
 
 const clamp=(n,a=-1,b=1)=>Math.min(b,Math.max(a,n));
 const mix=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt));
 const ease=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
-const asset=p=>new URL(p+'?v=6',import.meta.url);
+const asset=p=>new URL(p+'?v=7',import.meta.url);
 const picture=async file=>{const img=new Image();img.src=asset(file);await img.decode();return img};
 async function get(file){const res=await fetch(asset(file));if(!res.ok)throw Error(file);return res;}
 export async function start(canvas,getState,onTap,signal){
