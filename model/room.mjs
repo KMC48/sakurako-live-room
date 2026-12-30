@@ -1,37 +1,62 @@
 import {loadMoc,ModelInstance} from './mochi.mjs';
 import {gpu,cpu} from './paint.mjs';
 
+import {createMotion,compose} from './motion.mjs?v=6';
+
 const clamp=(n,a=-1,b=1)=>Math.min(b,Math.max(a,n));
 const mix=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt));
 const ease=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
-const peak=(x,mean,duration)=>Math.exp(-(((x-mean)/duration)**2));
-const asset=p=>new URL(p,import.meta.url);
+const asset=p=>new URL(p+'?v=6',import.meta.url);
 const picture=async file=>{const img=new Image();img.src=asset(file);await img.decode();return img};
 async function get(file){const res=await fetch(asset(file));if(!res.ok)throw Error(file);return res;}
 export async function start(canvas,getState,onTap,signal){
- const anime=getState().anime,base=anime?'anime/':'';
+ const {anime,wide,costume}=getState(),front=anime&&!wide;
+ const base=front?'front/':anime?'anime/':'',images=base+(costume==='uniform'?'':costume+'/');
  const spec=await (await get(base+'Sakurako.model3.json')).json();
  const ref=spec.FileReferences;
- const [bytes,tex]=await Promise.all([get(base+ref.Moc).then(res=>res.arrayBuffer()),picture(base+ref.Textures[0])]);
+ const [bytes,tex]=await Promise.all([get(base+ref.Moc).then(res=>res.arrayBuffer()),picture(images+ref.Textures[0])]);
  if(signal.aborted)return;
  const model=loadMoc(new Uint8Array(bytes)),s=new ModelInstance(model);
  const ids=model.parameters.ids.map(id=>[id.slice(5),s.parameterIndex(id)]);
  const list=model.meshes.ids.map((_,i)=>i);
  let gl=canvas.getContext('webgl',{alpha:true,antialias:true,premultipliedAlpha:true});
  let draw=gl?gpu(gl,tex,model.meshes):cpu(canvas,tex,model.meshes);
+ const poses=anime?['wave']:['wave','candy','thinking','ok','ponder','phone'];
+ const gesturePoses=['ok','ponder','phone'];
+ const okList=list.filter(i=>!/^(GazeR|EyelidR)$/.test(model.meshes.ids[i]));
+ // The phone, fingers and cuff turn together around the elbow. Blend into the
+ // jacket at the sleeve seam, keeping the face rig and original vertices intact.
+ const armMeshes=list.filter(i=>['FaceAndLocks','Knit'].includes(model.meshes.ids[i]));
+ const posed={drawableVertices:s.drawableVertices.slice(),drawableVisible:s.drawableVisible,drawableOpacity:s.drawableOpacity};
+ for(const i of armMeshes)posed.drawableVertices[i]=new Float32Array(s.drawableVertices[i].length);
+ function presentPhone(drop){
+   for(const i of armMeshes){
+     const src=s.drawableVertices[i],dst=posed.drawableVertices[i];
+     for(let j=0;j<src.length;j+=2){
+       const x=src[j]*1024+512,y=768-src[j+1]*1024;
+       const weight=ease(470,548,x)*(1-ease(739,856,x))*ease(544,590,y)*(1-ease(894,1110,y));
+       const theta=drop*.105*weight,co=Math.cos(theta),si=Math.sin(theta);
+       dst[j]=src[j]+((x-796)*(co-1)-(y-1080)*si)/1024;
+       dst[j+1]=src[j+1]-((x-796)*si+(y-1080)*(co-1)+drop*62*weight)/1024;
+     }
+   }
+   return posed;
+ }
  const skins={rest:'rest'};
- for(const k of (anime?['wave']:['wave','candy','thinking']))picture(base+k+'.webp').then(t=>{skins[k]=t}).catch(()=>{canvas.dataset.failedPose=k});
+ for(const k of poses)picture(images+k+'.webp').then(t=>{skins[k]=t}).catch(()=>{canvas.dataset.failedPose=k});
  const mq=matchMedia('(prefers-reduced-motion:reduce)');
  const listen=(obj,k,fn)=>obj.addEventListener(k,fn,{signal});
- let t=0,prev=0,tick=0,startT=-9,last=-1,blinkAt=2.38,b0=-10,blinkNo=0,display='neutral';
- let tx=0,ty=0,px=0,py=0,gx=0,gy=0,roll=0,tilt=0,turn=0;
- let dest=0,spring=0,vel=0,top=0,mouth=0,breath=0,zoom=0;
+ let t=0,prev=0,tick=0,startT=0,last=-1,display='neutral',mouth=0,tx=0,ty=0;
+ const step=createMotion(anime),stage=canvas.closest('.stage'),dock=stage.querySelector('.dialogue-dock'),controls=stage.querySelector('.stage-top');
  let tapAt=-99,touch=false,view=null,drag=null,held=false,raf=0,active=true,lastKey='';
  const track=e=>{
    const r=canvas.getBoundingClientRect();
    touch=e.pointerType!=='mouse';
-   tx=clamp(((e.clientX-r.left)/r.width-.5)*2.6);
-   ty=clamp(((e.clientY-r.top)/r.height-.38)*2.4);
+   if(!view)return;
+   const dx=e.clientX-r.left-view.x-(front?514:anime?491:538)*view.scale;
+   const dy=e.clientY-r.top-view.y-(front?404:anime?272:391)*view.scale;
+   const range=Math.max(75,Math.min(.43*r.width,view.scale*(anime&&!front?310:448)));
+   tx=clamp(dx/range);ty=clamp(dy/(range*.92));
    tapAt=t;
  };
  listen(canvas,'pointermove',track);
@@ -46,9 +71,9 @@ export async function start(canvas,getState,onTap,signal){
    const d=drag;drag=null;
    if(!d||Math.hypot(e.clientX-d[0],e.clientY-d[1])>12||!view)return;
    const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left-view.x)/view.scale,y=(e.clientY-r.top-view.y)/view.scale;
-   if(display==='wave'&&(anime?x>652&&y>177&&y<496:x>770&&y>472&&y<886))onTap('five');
-   else if(display==='candy'&&Math.hypot(x-500,y-(anime?345:537))<135)onTap('flavor');
-   else if(y<(anime?205:305)&&x>214&&x<870)onTap('hair');
+   if(display==='wave'&&(front?x>790&&y>319&&y<835:anime?x>652&&y>177&&y<496:x>770&&y>472&&y<886))onTap('five');
+   else if(front?Math.hypot(x-564,y-553)<108:display==='candy'&&Math.hypot(x-500,y-(anime?345:537))<135)onTap('flavor');
+   else if(y<(front?345:anime?205:305)&&x>214&&x<870)onTap('hair');
    else if(x<165||x>911)onTap('look');
    else onTap('greet');
  });
@@ -72,73 +97,44 @@ export async function start(canvas,getState,onTap,signal){
    prev=now;t+=dt;
    const w=canvas.clientWidth,h=canvas.clientHeight;if(w<1||h<1)return;
    const a=getState(),still=mq.matches||a.level===0, gain=still?0:(a.level===2?1:.66);
-   const skinName=(anime?['wave']:['wave','candy','thinking']).includes(a.emotion)?a.emotion:'rest';
-   const current=skins[skinName]?a.emotion:'neutral';
+   const conversational=!anime&&gesturePoses.includes(a.action);
+   const requestedSkin=!conversational&&poses.includes(a.emotion)?a.emotion:'rest';
+   const current=skins[requestedSkin]?a.emotion:'neutral';
    if(last!==a.reactionId||current!==display){
-     startT=t;last=a.reactionId;
-     if(a.action==='wink'){blinkAt=t+2.6;b0=-10}
-     else if(display!==current&&!still&&current!=='wave'&&current!=='candy')blinkAt=t+.045;
-     display=current;canvas.dataset.pose=display;
+     startT=t;last=a.reactionId;display=current;canvas.dataset.pose=display;
    }
    const elapsed=t-startT;
    const smile=display==='happy',shy=display==='shy',wave=display==='wave',think=display==='thinking',suck=display==='candy',sad=display==='cry',pout=display==='angry';
-   const wink=a.action==='wink'?peak(elapsed,.41,.24):0;
-   if(t>=blinkAt){b0=t;blinkAt=t+(++blinkNo%6===0?.31:2.85+Math.random()*2.8)}
-   const blink=+(t-b0>.034&&t-b0<.166);
-   const trackWeight=held?1:1-ease(touch?.35:1.7,touch?1.05:2.95,t-tapAt);
-   const glance=(peak(t%13.92,3.6,.58)-peak(t%13.92,9.83,.77))*(a.speaking?.35:1);
-   const aside=(think?.84:shy?-.7:suck?.45:0)*peak(elapsed,1.15,1.25);
-   const aimX=tx*trackWeight+(1-trackWeight)*(.7*glance+aside);
-   const aimY=ty*trackWeight+(1-trackWeight)*((shy||sad?.74:think?-.57:0)*peak(elapsed,1.3,1.77)+Math.sin(t*.89)*.08);
-   gx=mix(gx,aimX,22,dt);gy=mix(gy,aimY,20,dt);
-   px=mix(px,aimX,5.8,dt);py=mix(py,aimY,5.2,dt);
-   const nod=a.action==='nod'?peak(elapsed,.34,.158)+.72*peak(elapsed,.79,.16):0;
-   const tap=a.action==='five'?peak(elapsed,.21,.16):0;
-   const intro=peak(elapsed,.42,.33)-.31*peak(elapsed,.93,.32);
-   const poseScale=suck?.42:think?.60:wave?.8:1;
-   const breathing=(Math.sin(t*1.53-.5)+.23*Math.sin(t*3.06-.35))*.39+.51;
+   const trackWeight=held?1:1-ease(touch?.35:1.6,touch?1.04:2.7,t-tapAt);
+   const {lift,zoom,breath,params}=step({t,dt,elapsed,wave,think,suck,smile,pout,sad,shy,action:a.action,speaking:a.speaking,reactionId:a.reactionId,still,gain,tx,ty,trackWeight,held});
+   const showingWave=wave||(anime&&lift>0);
+   const phone=a.action==='phone';
+   const poseTime=a.action==='ok'?2.85:phone?3.95:3.55;
+   const gestureTime=elapsed-(still?0:.135);
+   const useGesture=conversational&&skins[a.action]&&gestureTime>=0&&gestureTime<poseTime;
+   const skinName=useGesture?a.action:showingWave?'wave':skins[requestedSkin]?requestedSkin:'rest';
+   if(canvas.dataset.skin!==skinName)canvas.dataset.skin=skinName;
    const spoken=a.speaking&&elapsed>0;
-   const beat=spoken?Math.sin(elapsed*6.25)*Math.sin(elapsed*2.7):0;
-   const tiltGoal=-py*10+1.65*Math.sin(t*1.39)+1.7*beat+(shy||sad?-6:smile?3:0)+intro*(wave?6:-4)-15*nod+6*tap;
-   const rollGoal=px*3.1+1.22*Math.sin(t*1.15)+.55*Math.sin(t*.69+.1)
-     +(shy?-3.5:think?3.2:sad?1.7:smile?-2:wave?-2.2:0)+intro*(wave?-2.6:2.6)-wink*3;
-   turn=mix(turn,clamp(px*17+3.15*Math.sin(.79*t)+intro*(pout?-11:4),-20,20)*poseScale,7,dt);
-   tilt=mix(tilt,clamp(tiltGoal,-14,14)*(nod?1:poseScale),nod?15:9,dt);
-   roll=mix(roll,clamp(rollGoal,-6,6)*poseScale,8,dt);
-   dest=roll*.21+turn*.027;
-   vel+=(47*(dest-spring)-8.2*vel)*dt;spring+=vel*dt;
-   const hair=clamp((spring-dest)*1.6+.2*Math.sin(t*1.61)+.09*Math.sin(t*2.65));
-   top=mix(top,hair,6.8,dt);
-   const handPhase=elapsed*5.95+.34*Math.sin(elapsed*2.02);
-   const energy=ease(0,.30,elapsed)*(1-.78*ease(2.5,4,elapsed))+.38*peak(elapsed%8.2,6.42,.87);
-   const elbow=energy*(1.7*Math.sin(handPhase)+.33*Math.sin(2.96*elapsed))-.8*tap;
-   const wrist=energy*(6.2*Math.sin(handPhase-.72)-1.0)-4*tap;
-   const amount=spoken&&!suck?(.27+.51*Math.abs(Math.sin(12*elapsed)))*(.68+.23*Math.cos(elapsed*6.21))*(shy||sad?.57:1):0;
+   const voiced=a.mouth?.();
+   const amount=voiced!=null?voiced*.68:spoken&&(front||!suck)?(.27+.51*Math.abs(Math.sin(12*elapsed)))*(.68+.23*Math.cos(elapsed*6.21))*(shy||sad?.57:1):0;
    mouth=mix(mouth,amount,spoken?28:35,dt);
-   const m=mouth<.074||suck||still?0:Math.min(.82,.15+mouth);
-   const p={AngleX:gain*turn,AngleY:gain*tilt,AngleZ:gain*roll,HairSwing:gain*hair,HairTop:gain*clamp(.35*Math.sin(t*2.6)+top*1.9),
-     EyeBallX:gain*gx,EyeBallY:gain*gy,EyeLOpen:still?1:1-Math.max(blink,+(wink>.29)),EyeROpen:still?1:1-blink,
-     Breath:gain*breathing,MouthOpenY:m,MouthForm:(smile||a.action==='five')?1:0,
-     Blush:+shy,Tears:+sad,Pout:+pout,Wave:+wave,Candy:+suck,WaveElbow:gain*elbow,WaveWrist:gain*wrist};
+   const m=mouth<.074||(suck&&!front)||still?0:Math.min(.82,.15+mouth);
+   const p={...params,MouthOpenY:m,MouthForm:(smile||a.action==='five')?1:0,
+     Blush:+shy,Tears:+sad,Pout:+pout,Wave:+showingWave,Candy:+(suck&&!showingWave)};
+   const pad=controls?.offsetHeight?(w<720?Math.min(56,h*.18):32):16;
+   const caption=dock.offsetTop<1?0:dock.offsetHeight;
    const dpr=gl?Math.min(2,devicePixelRatio,1650/Math.max(w,h)):Math.min(1,530/Math.max(w,h));
    const cw=Math.round(w*dpr),ch=Math.round(h*dpr);
-   const key=[display,cw,ch,a.reactionId,a.wide].join('/');
+   const key=[display,skinName,cw,ch,a.reactionId,a.wide,pad,caption].join('/');
    if(still&&lastKey===key)return;
    lastKey=still?key:'';
    if(canvas.width!==cw||canvas.height!==ch){canvas.width=cw;canvas.height=ch}
    for(const [id,i] of ids)s.setParameter(i,p[id]??0);
    s.evaluate();
-   breath=still?0:gain*(breathing*5+1.4*beat+2*intro-6*tap);
-   zoom=still?+wave:mix(zoom,+wave,11,dt);
-   const pad=h<295?12:w<=570?Math.min(54,h*.125):Math.min(36,h*.061);
-   const wide=anime&&a.wide;
-   const scale=(anime?Math.min(w/(650+zoom*103),(h-pad)/(wide?1928:659+53*zoom)):
-    Math.min(w/(920+zoom*123),(h-pad)/(1050+zoom*40)))*(1+.006*gain*breathing);
-   const x=w/2-(anime?470+zoom*60:540+zoom*9)*scale+gain*(3.5*Math.sin(t*.87)+px*5)*scale;
-   const y=(anime?pad-50*scale:Math.max(pad,h-1380*scale))-breath*scale;
-   view={x,y,scale,w,h};
-   draw(list,s,view,skins[skinName]||'rest');
-   if(!canvas.dataset.engine){canvas.dataset.engine=gl?'MOC3 WebGL':'MOC3 Canvas';canvas.dataset.parts=String(list.length);canvas.dataset.style=anime?'anime':'studio'}
+   view=compose({anime,wide:anime&&a.wide,zoom,w,h,pad,caption,breath});
+   const drop=still?0:1-ease(0,.41,gestureTime)+ease(poseTime-.38,poseTime,gestureTime);
+   draw(skinName==='ok'?okList:list,skinName==='phone'&&drop>0?presentPhone(drop):s,view,skins[skinName]||'rest');
+   if(!canvas.dataset.engine){canvas.dataset.costume=costume;canvas.dataset.framing=front?'front':wide?'full':'original';canvas.dataset.engine=gl?'MOC3 WebGL':'MOC3 Canvas';canvas.dataset.parts=String(list.length);canvas.dataset.style=anime?'anime':'studio'}
  }
  signal.addEventListener('abort',()=>{cancelAnimationFrame(raf);gl?.getExtension('WEBGL_lose_context')?.loseContext()},{once:true});
  frame(performance.now());
