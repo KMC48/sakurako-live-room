@@ -1,12 +1,12 @@
 import {loadMoc,ModelInstance} from './mochi.mjs';
 import {gpu,cpu} from './paint.mjs';
 
-import {createMotion,compose} from './motion.mjs?v=7';
+import {createMotion,compose} from './motion.mjs?v=8';
 
 const clamp=(n,a=-1,b=1)=>Math.min(b,Math.max(a,n));
 const mix=(a,b,k,dt)=>a+(b-a)*(1-Math.exp(-k*dt));
 const ease=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
-const asset=p=>new URL(p+'?v=7',import.meta.url);
+const asset=p=>new URL(p+'?v=8',import.meta.url);
 const picture=async file=>{const img=new Image();img.src=asset(file);await img.decode();return img};
 async function get(file){const res=await fetch(asset(file));if(!res.ok)throw Error(file);return res;}
 export async function start(canvas,getState,onTap,signal){
@@ -97,7 +97,7 @@ export async function start(canvas,getState,onTap,signal){
    prev=now;t+=dt;
    const w=canvas.clientWidth,h=canvas.clientHeight;if(w<1||h<1)return;
    const a=getState(),still=mq.matches||a.level===0, gain=still?0:(a.level===2?1:.66);
-   const conversational=!anime&&gesturePoses.includes(a.action);
+   const conversational=gesturePoses.includes(a.action);
    const requestedSkin=!conversational&&poses.includes(a.emotion)?a.emotion:'rest';
    const current=skins[requestedSkin]?a.emotion:'neutral';
    if(last!==a.reactionId||current!==display){
@@ -107,19 +107,25 @@ export async function start(canvas,getState,onTap,signal){
    const smile=display==='happy',shy=display==='shy',wave=display==='wave',think=display==='thinking',suck=display==='candy',sad=display==='cry',pout=display==='angry';
    const trackWeight=held?1:1-ease(touch?.35:1.6,touch?1.04:2.7,t-tapAt);
    const {lift,zoom,breath,params}=step({t,dt,elapsed,wave,think,suck,smile,pout,sad,shy,action:a.action,speaking:a.speaking,reactionId:a.reactionId,still,gain,tx,ty,trackWeight,held});
-   const showingWave=wave||(anime&&lift>0);
    const phone=a.action==='phone';
-   const poseTime=a.action==='ok'?2.85:phone?3.95:3.55;
+   const poseTime=a.action==='ok'?3.05:phone?4.26:3.78;
    const gestureTime=elapsed-(still?0:.135);
-   const useGesture=conversational&&skins[a.action]&&gestureTime>=0&&gestureTime<poseTime;
-   const skinName=useGesture?a.action:showingWave?'wave':skins[requestedSkin]?requestedSkin:'rest';
+   const useGesture=conversational&&skins[anime?'wave':a.action]&&gestureTime>=0&&(gestureTime<poseTime||a.speaking);
+   // A manual thinking expression stays on until changed. A short conversational
+   // gesture takes precedence and can interrupt a wave without drawing two arms.
+   const cel=anime&&skins.wave?(useGesture?a.action:think?'thinking':''):'';
+   const showingWave=wave||(anime&&!cel&&lift>0);
+   const skinName=cel||(useGesture?a.action:showingWave?'wave':skins[requestedSkin]?requestedSkin:'rest');
    if(canvas.dataset.skin!==skinName)canvas.dataset.skin=skinName;
    const spoken=a.speaking&&elapsed>0;
    const voiced=a.mouth?.();
    const amount=voiced!=null?voiced*.68:spoken&&(front||!suck)?(.27+.51*Math.abs(Math.sin(12*elapsed)))*(.68+.23*Math.cos(elapsed*6.21))*(shy||sad?.57:1):0;
    mouth=mix(mouth,amount,spoken?28:35,dt);
    const m=mouth<.074||(suck&&!front)||still?0:Math.min(.82,.15+mouth);
+   const raise=still?1:ease(0,.35,think?elapsed:gestureTime);
+   const release=still||think||a.speaking?0:ease(poseTime-.32,poseTime,gestureTime);
    const p={...params,MouthOpenY:m,MouthForm:(smile||a.action==='five')?1:0,
+     Ponder:+(cel==='ponder'||cel==='thinking'),Phone:+(cel==='phone'),Okay:+(cel==='ok'),GestureLift:raise*(1-release),
      Blush:+shy,Tears:+sad,Pout:+pout,Wave:+showingWave,Candy:+(suck&&!showingWave)};
    const pad=controls?.offsetHeight?(w<720?Math.min(56,h*.18):32):16;
    const caption=dock.offsetTop<1?0:dock.offsetHeight;
@@ -133,7 +139,7 @@ export async function start(canvas,getState,onTap,signal){
    s.evaluate();
    view=compose({anime,wide:anime&&a.wide,zoom,w,h,pad,caption,breath});
    const drop=still?0:1-ease(0,.41,gestureTime)+ease(poseTime-.38,poseTime,gestureTime);
-   draw(skinName==='ok'?okList:list,skinName==='phone'&&drop>0?presentPhone(drop):s,view,skins[skinName]||'rest');
+   draw(!anime&&skinName==='ok'?okList:list,!anime&&skinName==='phone'&&drop>0?presentPhone(drop):s,view,cel?skins.wave:skins[skinName]||'rest');
    if(!canvas.dataset.engine){canvas.dataset.costume=costume;canvas.dataset.framing=front?'front':wide?'full':'original';canvas.dataset.engine=gl?'MOC3 WebGL':'MOC3 Canvas';canvas.dataset.parts=String(list.length);canvas.dataset.style=anime?'anime':'studio'}
  }
  signal.addEventListener('abort',()=>{cancelAnimationFrame(raf);gl?.getExtension('WEBGL_lose_context')?.loseContext()},{once:true});

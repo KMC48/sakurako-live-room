@@ -35,7 +35,7 @@ export function createMotion(anime){
  let px=0,py=0,eyeX=0,eyeY=0,raised=0,oldWave=false,handAt=-100,zoom=0;
  let scanAt=3.65,lookUntil=0,sx=0,sy=0,blinkAt=2.34,b0=-1,blinkCount=0,reaction=-1;
  const step=({t,dt,elapsed,wave,think,suck,smile,pout,sad,shy,action,speaking,reactionId,still,gain,tx,ty,trackWeight,held})=>{
-   const phone=action==='phone'&&!anime, ponder=action==='ponder';
+   const phone=action==='phone', ponder=action==='ponder';
    const wink=action==='wink'&&elapsed<.88;
    const hit=action==='five'?bell(elapsed,.22,.136):0;
    if(reaction!==reactionId){
@@ -62,9 +62,9 @@ export function createMotion(anime){
    }
    if(trackWeight>.02||speaking)lookUntil=0;
    const attention=ease(.13,.40,elapsed)*(1-ease(1.05,1.72,elapsed));
-   const reading=phone?ease(.095,.43,elapsed)*(1-ease(1.94,2.48,elapsed)):0;
+   const reading=phone?ease(.095,.43,elapsed)*(1-ease(2.55,3.23,elapsed)):0;
    if(!held)trackWeight*=1-reading;
-   const gazeX=.4*reading+(t<lookUntil?sx:0)+attention*(think||ponder?.65:shy?-.51:suck?.27:0);
+   const gazeX=(anime?.73:.4)*reading+(t<lookUntil?sx:0)+attention*(think||ponder?.65:shy?-.51:suck?.27:0);
    const gazeY=.98*reading+(t<lookUntil?sy:0)+attention*(shy||sad?.56:think||ponder?-.46:suck?.33:0);
    const targetX=limit(gazeX+(tx-gazeX)*trackWeight), targetY=limit(gazeY+(ty-gazeY)*trackWeight);
    // Eyes settle first. As the head catches up, release some ocular rotation.
@@ -131,7 +131,7 @@ export function compose({anime,wide,zoom,w,h,pad,caption,breath}){
    const close=Math.min(w/829,available/1004);
    const waving=Math.min(close,w/1000);
    scale=wide?Math.min(w/807,available/1910):close+(waving-close)*zoom;
-   const center=wide?523:517+Math.max(0,1100-w/(2*waving)-517)*zoom;
+   const center=wide?523:517+Math.max(0,1126-w/(2*waving)-517)*zoom;
    x=w/2-center*scale;
    y=(wide?pad-43*scale:Math.max(pad,visible-1470*scale))-breath*scale;
  }else{
